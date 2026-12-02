@@ -72,6 +72,26 @@ interface OrderResponse {
   data: Order | Order[];
 }
 
+interface ApiResponse<T> {
+  success: boolean;
+  message: string;
+  data: T;
+}
+
+export interface RazorpayPaymentOrder {
+  orderId: string;
+  amount: number;
+  currency: string;
+  key: string;
+}
+
+export interface RazorpayVerificationPayload {
+  orderId: string;
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+}
+
 export interface CreateOrderPayload {
   shippingAddressId: string;
   paymentMethod?: PaymentMethod;
@@ -131,6 +151,66 @@ export const createOrder = createAsyncThunk<
   } catch (error) {
     return thunkAPI.rejectWithValue(
       error instanceof Error ? error.message : "Failed to create order",
+    );
+  }
+});
+
+export const createPaymentOrder = createAsyncThunk<
+  RazorpayPaymentOrder,
+  string,
+  {
+    state: RootState;
+    rejectValue: string;
+  }
+>("order/createPaymentOrder", async (orderId, thunkAPI) => {
+  const token = thunkAPI.getState().auth.accessToken;
+
+  try {
+    const response = await FetchApi<ApiResponse<RazorpayPaymentOrder>>({
+      endpoint: "/payments/create-order",
+      method: "POST",
+      body: { orderId },
+      token,
+    });
+
+    if (!response.data?.orderId || !response.data.key) {
+      throw new Error("Invalid Razorpay order response");
+    }
+
+    return response.data;
+  } catch (error) {
+    return thunkAPI.rejectWithValue(
+      error instanceof Error ? error.message : "Failed to start Razorpay payment",
+    );
+  }
+});
+
+export const verifyPayment = createAsyncThunk<
+  Order,
+  RazorpayVerificationPayload,
+  {
+    state: RootState;
+    rejectValue: string;
+  }
+>("order/verifyPayment", async (payload, thunkAPI) => {
+  const token = thunkAPI.getState().auth.accessToken;
+
+  try {
+    const response = await FetchApi<ApiResponse<Order>>({
+      endpoint: "/payments/verify",
+      method: "POST",
+      body: payload,
+      token,
+    });
+
+    if (!response.data?._id) {
+      throw new Error("Invalid payment verification response");
+    }
+
+    return response.data;
+  } catch (error) {
+    return thunkAPI.rejectWithValue(
+      error instanceof Error ? error.message : "Failed to verify payment",
     );
   }
 });
@@ -255,6 +335,17 @@ const orderSlice = createSlice({
       .addCase(createOrder.rejected, (state, action) => {
         state.isMutating = false;
         state.error = action.payload || "Failed to create order";
+      })
+      .addCase(verifyPayment.fulfilled, (state, action) => {
+        state.order = action.payload;
+        const index = state.orders.findIndex(
+          (order) => order._id === action.payload._id,
+        );
+        if (index === -1) {
+          state.orders.unshift(action.payload);
+        } else {
+          state.orders[index] = action.payload;
+        }
       })
 
       .addCase(fetchOrders.pending, (state) => {

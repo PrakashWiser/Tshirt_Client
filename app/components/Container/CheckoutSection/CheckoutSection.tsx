@@ -28,7 +28,13 @@ import {
   type CreateAddressPayload,
 } from "@/app/store/slice/addressSlice";
 
-import { createOrder, type PaymentMethod } from "@/app/store/slice/orderSlice";
+import {
+  createOrder,
+  createPaymentOrder,
+  verifyPayment,
+  type PaymentMethod,
+  type RazorpayPaymentOrder,
+} from "@/app/store/slice/orderSlice";
 import { useCart } from "@/app/utils/useCart";
 import InputField from "@/app/common/CommonInput";
 
@@ -42,6 +48,84 @@ const emptyAddress: CreateAddressPayload = {
   country: "India",
   isDefault: false,
 };
+
+interface RazorpayPaymentResponse {
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+}
+
+interface RazorpayCheckoutOptions {
+  key: string;
+  amount: number;
+  currency: string;
+  name: string;
+  description: string;
+  order_id: string;
+  prefill: {
+    name: string;
+    contact: string;
+  };
+  theme: {
+    color: string;
+  };
+  handler: (response: RazorpayPaymentResponse) => void;
+  modal: {
+    ondismiss: () => void;
+  };
+}
+
+interface RazorpayCheckoutInstance {
+  open: () => void;
+  on: (
+    event: "payment.failed",
+    callback: (response: { error?: { description?: string } }) => void,
+  ) => void;
+}
+
+declare global {
+  interface Window {
+    Razorpay?: new (
+      options: RazorpayCheckoutOptions,
+    ) => RazorpayCheckoutInstance;
+  }
+}
+
+let razorpayScriptPromise: Promise<void> | null = null;
+
+const loadRazorpayScript = async (): Promise<void> => {
+  if (!window.Razorpay) {
+    if (!razorpayScriptPromise) {
+      razorpayScriptPromise = new Promise<void>((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = "https://checkout.razorpay.com/v1/checkout.js";
+        script.async = true;
+        script.onload = () => resolve();
+        script.onerror = () =>
+          reject(new Error("Unable to load Razorpay checkout"));
+        document.body.appendChild(script);
+      });
+    }
+
+    try {
+      await razorpayScriptPromise;
+    } catch (error) {
+      razorpayScriptPromise = null;
+      throw error;
+    }
+  }
+
+  if (!window.Razorpay) {
+    throw new Error("Razorpay checkout did not initialize");
+  }
+};
+
+const getErrorMessage = (error: unknown, fallback: string): string =>
+  typeof error === "string" && error.trim()
+    ? error
+    : error instanceof Error && error.message
+      ? error.message
+      : fallback;
 
 function CheckoutSkeleton() {
   return (
@@ -117,6 +201,11 @@ export default function CheckoutSection() {
   const [editingAddress, setEditingAddress] = useState<Address | null>(null);
   const [form, setForm] = useState<CreateAddressPayload>(emptyAddress);
   const [formError, setFormError] = useState("");
+  const [paymentError, setPaymentError] = useState("");
+  const [isPaymentProcessing, setIsPaymentProcessing] = useState(false);
+  const [pendingPaymentOrderId, setPendingPaymentOrderId] = useState<
+    string | null
+  >(null);
 
   useEffect(() => {
     void dispatch(fetchAddresses());
@@ -202,16 +291,107 @@ export default function CheckoutSection() {
   };
 
   const handlePlaceOrder = async () => {
-    if (!resolvedSelectedAddressId || orderMutating) return;
+    if (
+      !resolvedSelectedAddressId ||
+      orderMutating ||
+      isPaymentProcessing
+    ) {
+      return;
+    }
+
+    if (paymentMethod === "cod" && pendingPaymentOrderId) {
+      setPaymentError(
+        "A Razorpay order is awaiting payment. Select Razorpay to retry it.",
+      );
+      return;
+    }
+
+    setPaymentError("");
+    setIsPaymentProcessing(true);
+
     try {
-      await dispatch(
-        createOrder({
-          shippingAddressId: resolvedSelectedAddressId,
-          paymentMethod,
-        }),
+      let orderId = pendingPaymentOrderId;
+
+      if (!orderId) {
+        const createdOrder = await dispatch(
+          createOrder({
+            shippingAddressId: resolvedSelectedAddressId,
+            paymentMethod,
+          }),
+        ).unwrap();
+        orderId = createdOrder._id;
+
+        if (paymentMethod === "cod") {
+          setShowSuccessModal(true);
+          setIsPaymentProcessing(false);
+          return;
+        }
+
+        setPendingPaymentOrderId(orderId);
+      }
+
+      const paymentOrder: RazorpayPaymentOrder = await dispatch(
+        createPaymentOrder(orderId),
       ).unwrap();
-      setShowSuccessModal(true);
-    } catch {}
+      await loadRazorpayScript();
+
+      const Razorpay = window.Razorpay;
+      if (!Razorpay) {
+        throw new Error("Razorpay checkout did not initialize");
+      }
+
+      let verificationStarted = false;
+      const checkout = new Razorpay({
+        key: paymentOrder.key,
+        amount: paymentOrder.amount,
+        currency: paymentOrder.currency,
+        name: "T-Shirt Store",
+        description: "Order payment",
+        order_id: paymentOrder.orderId,
+        prefill: {
+          name: selectedAddress?.fullName ?? "",
+          contact: selectedAddress?.mobile ?? "",
+        },
+        theme: { color: "#003b1f" },
+        handler: async (response) => {
+          verificationStarted = true;
+          try {
+            await dispatch(
+              verifyPayment({ orderId, ...response }),
+            ).unwrap();
+            setPendingPaymentOrderId(null);
+            setShowSuccessModal(true);
+          } catch (error: unknown) {
+            setPaymentError(
+              getErrorMessage(error, "Payment verification failed."),
+            );
+          } finally {
+            setIsPaymentProcessing(false);
+          }
+        },
+        modal: {
+          ondismiss: () => {
+            if (!verificationStarted) {
+              setPaymentError("Payment was cancelled. You can retry it here.");
+              setIsPaymentProcessing(false);
+            }
+          },
+        },
+      });
+
+      checkout.on("payment.failed", (response) => {
+        setPaymentError(
+          response.error?.description || "Payment failed. Please try again.",
+        );
+        setIsPaymentProcessing(false);
+      });
+      checkout.open();
+    } catch (error: unknown) {
+      setPaymentError(
+        getErrorMessage(error, "Unable to start payment. Please try again."),
+      );
+      setIsPaymentProcessing(false);
+    }
   };
 
   if (cartLoading || cartMutating || !cart) {
@@ -408,6 +588,7 @@ export default function CheckoutSection() {
                           value={method}
                           checked={paymentMethod === method}
                           onChange={() => setPaymentMethod(method)}
+                          disabled={isPaymentProcessing}
                           className="h-4 w-4 accent-black"
                         />
                         <div>
@@ -506,18 +687,32 @@ export default function CheckoutSection() {
                       {orderError}
                     </div>
                   )}
+                  {paymentError && (
+                    <div className="mt-4 rounded-lg bg-red-50 p-3 text-xs text-red-600">
+                      {paymentError}
+                    </div>
+                  )}
 
                   <button
                     type="button"
-                    disabled={!resolvedSelectedAddressId || orderMutating}
+                    disabled={
+                      !resolvedSelectedAddressId ||
+                      orderMutating ||
+                      isPaymentProcessing
+                    }
                     onClick={() => void handlePlaceOrder()}
                     className="mt-5 flex w-full items-center justify-center gap-2 rounded-lg bg-[#1a1a1a] px-4 py-3.5 text-sm font-semibold tracking-wide text-white transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {orderMutating ? (
+                    {orderMutating || isPaymentProcessing ? (
                       "PLACING ORDER..."
                     ) : (
                       <>
-                        PLACE ORDER <Check size={16} />
+                        {pendingPaymentOrderId
+                          ? "RETRY ONLINE PAYMENT"
+                          : paymentMethod === "razorpay"
+                            ? "PAY AND PLACE ORDER"
+                            : "PLACE ORDER"}{" "}
+                        <Check size={16} />
                       </>
                     )}
                   </button>
