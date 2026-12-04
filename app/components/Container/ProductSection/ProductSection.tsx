@@ -83,12 +83,16 @@ function ProductSection({ slug }: ProductSectionProps) {
   } | null>(null);
   const [viewerErrorSlug, setViewerErrorSlug] = useState<string | null>(null);
   const viewerIdRef = useRef<string | null>(null);
-  const [relatedProducts, setRelatedProducts] = useState<Product[]>([]);
-  const [relatedLoading, setRelatedLoading] = useState(false);
-  const [relatedError, setRelatedError] = useState<string | null>(null);
-  const [reviews, setReviews] = useState<ProductReview[]>([]);
-  const [reviewsLoading, setReviewsLoading] = useState(false);
-  const [reviewsError, setReviewsError] = useState<string | null>(null);
+  const [relatedResult, setRelatedResult] = useState<{
+    key: string;
+    products: Product[];
+    error: string | null;
+  } | null>(null);
+  const [reviewsResult, setReviewsResult] = useState<{
+    productId: string;
+    reviews: ProductReview[];
+    error: string | null;
+  } | null>(null);
   const [isReviewFormOpen, setIsReviewFormOpen] = useState(false);
   const [reviewRating, setReviewRating] = useState(0);
   const [reviewComment, setReviewComment] = useState("");
@@ -109,13 +113,24 @@ function ProductSection({ slug }: ProductSectionProps) {
 
   const productId = product?._id;
   const categoryId = product?.category?._id;
+  const relatedKey =
+    productId && categoryId ? `${productId}:${categoryId}` : null;
+  const currentRelatedResult =
+    relatedResult?.key === relatedKey ? relatedResult : null;
+  const relatedProducts = currentRelatedResult?.products ?? [];
+  const relatedError = currentRelatedResult?.error ?? null;
+  const relatedLoading = Boolean(relatedKey && !currentRelatedResult);
+  const currentReviewsResult =
+    reviewsResult?.productId === productId ? reviewsResult : null;
+  const reviews = currentReviewsResult?.reviews ?? [];
+  const reviewsError = currentReviewsResult?.error ?? null;
+  const reviewsLoading = Boolean(productId && !currentReviewsResult);
 
   useEffect(() => {
     if (!productId || !categoryId) return;
 
     let active = true;
-    setRelatedLoading(true);
-    setRelatedError(null);
+    const requestKey = `${productId}:${categoryId}`;
 
     const loadRelatedProducts = async () => {
       try {
@@ -129,22 +144,25 @@ function ProductSection({ slug }: ProductSectionProps) {
         }
 
         if (active) {
-          setRelatedProducts(
-            response.data.products
+          setRelatedResult({
+            key: requestKey,
+            products: response.data.products
               .filter((item) => item._id !== productId)
               .slice(0, 6),
-          );
+            error: null,
+          });
         }
       } catch (error) {
         if (active) {
-          setRelatedError(
-            error instanceof Error
-              ? error.message
-              : "Failed to load related products",
-          );
+          setRelatedResult({
+            key: requestKey,
+            products: [],
+            error:
+              error instanceof Error
+                ? error.message
+                : "Failed to load related products",
+          });
         }
-      } finally {
-        if (active) setRelatedLoading(false);
       }
     };
 
@@ -158,8 +176,6 @@ function ProductSection({ slug }: ProductSectionProps) {
     if (!productId) return;
 
     let active = true;
-    setReviewsLoading(true);
-    setReviewsError(null);
 
     const loadReviews = async () => {
       try {
@@ -169,15 +185,22 @@ function ProductSection({ slug }: ProductSectionProps) {
         if (!Array.isArray(response.data)) {
           throw new Error("The product reviews response was invalid");
         }
-        if (active) setReviews(response.data);
+        if (active) {
+          setReviewsResult({
+            productId,
+            reviews: response.data,
+            error: null,
+          });
+        }
       } catch (error) {
         if (active) {
-          setReviewsError(
-            error instanceof Error ? error.message : "Failed to load reviews",
-          );
+          setReviewsResult({
+            productId,
+            reviews: [],
+            error:
+              error instanceof Error ? error.message : "Failed to load reviews",
+          });
         }
-      } finally {
-        if (active) setReviewsLoading(false);
       }
     };
 
