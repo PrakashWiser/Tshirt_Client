@@ -36,7 +36,7 @@ function CategorySlider() {
               aria-label="Loading categories"
               className="grid grid-cols-2 gap-3 py-2 min-[480px]:grid-cols-3 sm:grid-cols-4 sm:gap-5 md:grid-cols-5 lg:grid-cols-6"
             >
-              {Array.from({ length: 7 }, (_, index) => (
+              {Array.from({ length: 6 }, (_, index) => (
                 <div key={index} className="animate-pulse text-center">
                   <div className="aspect-square w-full rounded-2xl bg-gray-200" />
                   <div className="mx-auto mt-3 h-4 w-3/4 rounded bg-gray-200" />

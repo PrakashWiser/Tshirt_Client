@@ -44,7 +44,7 @@ function BestSellers() {
 
         {isBestSellerLoading && (
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
-            {Array.from({ length: 5 }).map((_, index) => (
+            {Array.from({ length: 4 }, (_, index) => (
               <div key={index} className="animate-pulse bg-white">
                 <div className="aspect-[4/5] w-full bg-gray-200" />
                 <div className="space-y-3 p-4">
