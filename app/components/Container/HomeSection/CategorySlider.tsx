@@ -29,14 +29,14 @@ function CategorySlider() {
 
   return (
     <section className="w-full bg-[#fffdf9] py-8 sm:py-12 lg:py-15">
-      <div className="mx-auto w-full max-w-7xl px-3 sm:px-6 lg:px-8">
+      <div className="w-full px-4 sm:px-6 lg:px-12">
         <div className="relative overflow-hidden">
           {isLoading && categories.length === 0 && (
             <div
               aria-label="Loading categories"
               className="grid grid-cols-2 gap-3 py-2 min-[480px]:grid-cols-3 sm:grid-cols-4 sm:gap-5 md:grid-cols-5 lg:grid-cols-6"
             >
-              {Array.from({ length: 6 }, (_, index) => (
+              {Array.from({ length: 7 }, (_, index) => (
                 <div key={index} className="animate-pulse text-center">
                   <div className="aspect-square w-full rounded-2xl bg-gray-200" />
                   <div className="mx-auto mt-3 h-4 w-3/4 rounded bg-gray-200" />
@@ -97,7 +97,7 @@ function CategorySlider() {
                     spaceBetween: 22,
                   },
                   1024: {
-                    slidesPerView: 6,
+                    slidesPerView: 7,
                     spaceBetween: 24,
                   },
                 }}

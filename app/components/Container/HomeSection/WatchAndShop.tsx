@@ -26,6 +26,14 @@ const videos = [
     title: "Toddy Tales Men's Shirt",
   },
   {
+    id: 7,
+    video:
+      "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4",
+    image:
+      "https://images.unsplash.com/photo-1576566588028-4147f3842f27?w=600&q=80",
+    title: "Classic Black T-Shirt",
+  },
+  {
     id: 5,
     video:
       "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerMeltdowns.mp4",
@@ -84,7 +92,7 @@ function WatchAndShop() {
 
   return (
     <section className="w-full bg-[#fffdf9] py-8 sm:py-12 lg:py-14">
-      <div className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8">
+      <div className="w-full px-4 sm:px-6 lg:px-12">
         <div className="mb-6 flex justify-center sm:mb-8">
           <h2 className="text-2xl font-semibold tracking-tight text-[#222] sm:text-3xl lg:text-4xl">
             Watch &amp; Shop
@@ -130,7 +138,7 @@ function WatchAndShop() {
                 spaceBetween: 20,
               },
               1024: {
-                slidesPerView: 4,
+                slidesPerView: 4.5,
                 spaceBetween: 24,
               },
             }}

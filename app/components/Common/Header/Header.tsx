@@ -200,7 +200,7 @@ function Header() {
   return (
     <>
       <header className="sticky top-0 z-50 w-full bg-white">
-        <div className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8">
+        <div className="w-full px-4 sm:px-6 lg:px-12">
           <div className="flex h-20 items-center justify-between gap-4">
             <Link href="/" aria-label="SND Shop home">
               <Image
@@ -668,7 +668,7 @@ function Header() {
             >
               <nav
                 aria-label="Mobile navigation"
-                className="mx-auto max-w-7xl px-4 py-4"
+                className="w-full px-4 py-4"
               >
                 <motion.div
                   className="space-y-1"

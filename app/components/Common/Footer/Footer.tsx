@@ -18,7 +18,7 @@ const quickLinks = [
 function Footer() {
   return (
     <footer className="bg-[#003B1F] text-white">
-      <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-12 lg:px-8 lg:py-14">
+      <div className="w-full px-4 py-10 sm:px-6 sm:py-12 lg:px-12 lg:py-14">
         <div className="grid grid-cols-2 gap-8 text-left sm:grid-cols-3 lg:grid-cols-5">
           <div className="col-span-2 text-left sm:col-span-3 lg:col-span-1">
             <Link href="/" className="inline-block">

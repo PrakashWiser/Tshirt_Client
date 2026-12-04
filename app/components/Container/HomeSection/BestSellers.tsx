@@ -35,7 +35,7 @@ function BestSellers() {
 
   return (
     <section className="w-full bg-[#fffdf9] py-8 sm:py-12 lg:py-14">
-      <div className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8">
+      <div className="w-full px-4 sm:px-6 lg:px-12">
         <div className="mb-6 flex items-center justify-center sm:mb-8">
           <h2 className="text-2xl font-semibold tracking-tight text-[#222] sm:text-3xl lg:text-4xl">
             All Time Best Sellers
@@ -44,7 +44,7 @@ function BestSellers() {
 
         {isBestSellerLoading && (
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
-            {Array.from({ length: 4 }).map((_, index) => (
+            {Array.from({ length: 5 }).map((_, index) => (
               <div key={index} className="animate-pulse bg-white">
                 <div className="aspect-[4/5] w-full bg-gray-200" />
                 <div className="space-y-3 p-4">
@@ -107,7 +107,7 @@ function BestSellers() {
                 480: { slidesPerView: 1.8, spaceBetween: 14 },
                 640: { slidesPerView: 2.2, spaceBetween: 16 },
                 768: { slidesPerView: 3, spaceBetween: 20 },
-                1024: { slidesPerView: 4, spaceBetween: 24 },
+                1024: { slidesPerView: 5, spaceBetween: 24 },
               }}
               className="!overflow-hidden"
             >

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Image from "next/image";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -17,16 +17,27 @@ import {
   fetchProductBySlug,
   clearCurrentProduct,
 } from "@/app/store/slice/productSlice";
+import type { Product } from "@/app/store/slice/productSlice";
 import type { RootState } from "@/app/store/rootReducer";
 import type { AppDispatch } from "@/app/store/store";
 import { useCart } from "@/app/utils/useCart";
 import { FetchApi } from "@/app/api/FetchApi";
+import ProductCard from "@/app/common/ProductCard";
 import {
   addToWishlist,
   removeFromWishlist,
 } from "@/app/store/slice/wishlistSlice";
+import { openAuthModal } from "@/app/store/slice/authModalSlice";
 import { useRouter } from "next/navigation";
 import { useStoreNotification } from "@/app/common/StoreNotificationProvider";
+
+interface ProductReview {
+  _id: string;
+  rating: number;
+  comment?: string;
+  createdAt?: string;
+  user?: { name?: string } | string | null;
+}
 
 interface VariantViewState {
   variantId: string;
@@ -51,6 +62,9 @@ function ProductSection({ slug }: ProductSectionProps) {
   const wishlistLoading = useSelector(
     (state: RootState) => state.wishlist.isMutating,
   );
+  const { accessToken, isAuthenticated } = useSelector(
+    (state: RootState) => state.auth,
+  );
 
   const {
     currentProduct: product,
@@ -69,6 +83,17 @@ function ProductSection({ slug }: ProductSectionProps) {
   } | null>(null);
   const [viewerErrorSlug, setViewerErrorSlug] = useState<string | null>(null);
   const viewerIdRef = useRef<string | null>(null);
+  const [relatedProducts, setRelatedProducts] = useState<Product[]>([]);
+  const [relatedLoading, setRelatedLoading] = useState(false);
+  const [relatedError, setRelatedError] = useState<string | null>(null);
+  const [reviews, setReviews] = useState<ProductReview[]>([]);
+  const [reviewsLoading, setReviewsLoading] = useState(false);
+  const [reviewsError, setReviewsError] = useState<string | null>(null);
+  const [isReviewFormOpen, setIsReviewFormOpen] = useState(false);
+  const [reviewRating, setReviewRating] = useState(0);
+  const [reviewComment, setReviewComment] = useState("");
+  const [isReviewSubmitting, setIsReviewSubmitting] = useState(false);
+  const [reviewFormError, setReviewFormError] = useState<string | null>(null);
 
   const isFavorite = wishlist.some(
     (item) => item.product?._id === product?._id,
@@ -81,6 +106,86 @@ function ProductSection({ slug }: ProductSectionProps) {
       dispatch(clearCurrentProduct());
     };
   }, [dispatch, slug]);
+
+  const productId = product?._id;
+  const categoryId = product?.category?._id;
+
+  useEffect(() => {
+    if (!productId || !categoryId) return;
+
+    let active = true;
+    setRelatedLoading(true);
+    setRelatedError(null);
+
+    const loadRelatedProducts = async () => {
+      try {
+        const response = await FetchApi<{
+          data: { products: Product[] };
+        }>({
+          endpoint: `/products?category=${encodeURIComponent(categoryId)}&limit=8&sort=rating&order=desc`,
+        });
+        if (!Array.isArray(response.data?.products)) {
+          throw new Error("The related products response was invalid");
+        }
+
+        if (active) {
+          setRelatedProducts(
+            response.data.products
+              .filter((item) => item._id !== productId)
+              .slice(0, 6),
+          );
+        }
+      } catch (error) {
+        if (active) {
+          setRelatedError(
+            error instanceof Error
+              ? error.message
+              : "Failed to load related products",
+          );
+        }
+      } finally {
+        if (active) setRelatedLoading(false);
+      }
+    };
+
+    void loadRelatedProducts();
+    return () => {
+      active = false;
+    };
+  }, [categoryId, productId]);
+
+  useEffect(() => {
+    if (!productId) return;
+
+    let active = true;
+    setReviewsLoading(true);
+    setReviewsError(null);
+
+    const loadReviews = async () => {
+      try {
+        const response = await FetchApi<{ data: ProductReview[] }>({
+          endpoint: `/products/${encodeURIComponent(productId)}/reviews`,
+        });
+        if (!Array.isArray(response.data)) {
+          throw new Error("The product reviews response was invalid");
+        }
+        if (active) setReviews(response.data);
+      } catch (error) {
+        if (active) {
+          setReviewsError(
+            error instanceof Error ? error.message : "Failed to load reviews",
+          );
+        }
+      } finally {
+        if (active) setReviewsLoading(false);
+      }
+    };
+
+    void loadReviews();
+    return () => {
+      active = false;
+    };
+  }, [productId]);
 
   useEffect(() => {
     if (!slug) return;
@@ -231,6 +336,56 @@ function ProductSection({ slug }: ProductSectionProps) {
           kind: "error",
         });
       });
+  };
+
+  const handleOpenReviewForm = () => {
+    if (!isAuthenticated) {
+      dispatch(openAuthModal("login"));
+      return;
+    }
+    setReviewFormError(null);
+    setIsReviewFormOpen(true);
+  };
+
+  const handleReviewSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!productId) return;
+    if (!isAuthenticated || !accessToken) {
+      dispatch(openAuthModal("login"));
+      return;
+    }
+    if (reviewRating < 1 || reviewRating > 5) {
+      setReviewFormError("Choose a rating from 1 to 5 stars.");
+      return;
+    }
+
+    setIsReviewSubmitting(true);
+    setReviewFormError(null);
+    try {
+      await FetchApi<{ data: ProductReview }>({
+        endpoint: `/products/${encodeURIComponent(productId)}/reviews`,
+        method: "POST",
+        token: accessToken,
+        body: {
+          rating: reviewRating,
+          comment: reviewComment.trim(),
+        },
+      });
+      setIsReviewFormOpen(false);
+      setReviewRating(0);
+      setReviewComment("");
+      notify({
+        title: "Review submitted",
+        message: "Thanks for sharing your feedback. It will appear after approval.",
+        kind: "success",
+      });
+    } catch (error) {
+      setReviewFormError(
+        error instanceof Error ? error.message : "Failed to submit your review",
+      );
+    } finally {
+      setIsReviewSubmitting(false);
+    }
   };
 
   const handleSelectSize = (size: string) => {
@@ -541,24 +696,193 @@ function ProductSection({ slug }: ProductSectionProps) {
                   <Star
                     key={i}
                     size={16}
-                    className="fill-yellow-400 text-yellow-400"
+                    className={
+                      i < Math.round(product.rating)
+                        ? "fill-yellow-400 text-yellow-400"
+                        : "text-gray-300"
+                    }
                   />
                 ))}
               </div>
               <span className="text-sm text-gray-500">
-                Be the first to write a review
+                {product.rating.toFixed(1)} ({product.reviewCount}{" "}
+                {product.reviewCount === 1 ? "review" : "reviews"})
               </span>
             </div>
           </div>
 
           <button
             type="button"
+            onClick={() => {
+              if (isReviewFormOpen) {
+                setIsReviewFormOpen(false);
+                setReviewFormError(null);
+              } else {
+                handleOpenReviewForm();
+              }
+            }}
             className="rounded border border-gray-300 px-5 py-2 text-sm font-medium text-gray-800 transition hover:bg-gray-50"
           >
-            Write a review
+            {isReviewFormOpen ? "Cancel" : "Write a review"}
           </button>
         </div>
+
+        {isReviewFormOpen && (
+          <form
+            onSubmit={handleReviewSubmit}
+            className="mt-6 rounded-xl border border-gray-200 bg-white p-5"
+          >
+            <p className="text-sm text-gray-600">
+              Reviews can be submitted by customers with a delivered order.
+            </p>
+            <div className="mt-4 flex items-center gap-1">
+              {Array.from({ length: 5 }, (_, index) => {
+                const rating = index + 1;
+                return (
+                  <button
+                    key={rating}
+                    type="button"
+                    aria-label={`Rate ${rating} out of 5`}
+                    aria-pressed={reviewRating === rating}
+                    onClick={() => setReviewRating(rating)}
+                    className="rounded p-1 transition hover:bg-yellow-50"
+                  >
+                    <Star
+                      size={24}
+                      className={
+                        rating <= reviewRating
+                          ? "fill-yellow-400 text-yellow-400"
+                          : "text-gray-300"
+                      }
+                    />
+                  </button>
+                );
+              })}
+            </div>
+            <label
+              htmlFor="product-review-comment"
+              className="mt-4 block text-sm font-medium text-gray-800"
+            >
+              Your review
+            </label>
+            <textarea
+              id="product-review-comment"
+              value={reviewComment}
+              onChange={(event) => setReviewComment(event.target.value)}
+              rows={4}
+              className="mt-2 w-full rounded-lg border border-gray-300 p-3 text-sm text-gray-900 outline-none focus:border-[#003B1F]"
+              placeholder="Share your thoughts about this product"
+            />
+            {reviewFormError && (
+              <p role="alert" className="mt-3 text-sm text-red-600">
+                {reviewFormError}
+              </p>
+            )}
+            <button
+              type="submit"
+              disabled={isReviewSubmitting}
+              className="mt-4 rounded bg-[#003B1F] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#00552D] disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {isReviewSubmitting ? "Submitting..." : "Submit review"}
+            </button>
+          </form>
+        )}
+
+        <div className="mt-6 space-y-4">
+          {reviewsLoading ? (
+            <p className="text-sm text-gray-500">Loading reviews...</p>
+          ) : reviewsError ? (
+            <p role="alert" className="text-sm text-red-600">
+              Unable to load reviews: {reviewsError}
+            </p>
+          ) : reviews.length === 0 ? (
+            <p className="text-sm text-gray-500">No approved reviews yet.</p>
+          ) : (
+            reviews.map((review) => (
+              <article
+                key={review._id}
+                className="rounded-xl border border-gray-100 bg-white p-5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-semibold text-gray-900">
+                    {typeof review.user === "object" && review.user?.name
+                      ? review.user.name
+                      : "Customer"}
+                  </p>
+                  {review.createdAt && (
+                    <time
+                      dateTime={review.createdAt}
+                      className="text-xs text-gray-500"
+                    >
+                      {new Date(review.createdAt).toLocaleDateString()}
+                    </time>
+                  )}
+                </div>
+                <div
+                  className="mt-2 flex items-center gap-1"
+                  aria-label={`${review.rating} out of 5 stars`}
+                >
+                  {Array.from({ length: 5 }, (_, index) => (
+                    <Star
+                      key={index}
+                      size={14}
+                      className={
+                        index < review.rating
+                          ? "fill-yellow-400 text-yellow-400"
+                          : "text-gray-300"
+                      }
+                    />
+                  ))}
+                </div>
+                {review.comment && (
+                  <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-gray-700">
+                    {review.comment}
+                  </p>
+                )}
+              </article>
+            ))
+          )}
+        </div>
       </div>
+
+      <section
+        aria-labelledby="related-products-heading"
+        className="mx-auto max-w-7xl px-4 pb-12 sm:px-6 lg:px-8"
+      >
+        <h2
+          id="related-products-heading"
+          className="mb-6 text-2xl font-semibold text-gray-900"
+        >
+          Related Products
+        </h2>
+        {relatedLoading ? (
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4 lg:gap-6">
+            {Array.from({ length: 4 }, (_, index) => (
+              <div key={index} className="animate-pulse bg-white">
+                <div className="aspect-[4/5] w-full bg-gray-200" />
+                <div className="space-y-3 p-4">
+                  <div className="h-5 w-full rounded bg-gray-200" />
+                  <div className="mx-auto h-5 w-1/2 rounded bg-gray-200" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : relatedError ? (
+          <p role="alert" className="text-sm text-red-600">
+            Unable to load related products: {relatedError}
+          </p>
+        ) : relatedProducts.length > 0 ? (
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4 lg:gap-6">
+            {relatedProducts.map((relatedProduct) => (
+              <ProductCard
+                key={relatedProduct._id}
+                product={relatedProduct}
+                onAddToCart={addToCart}
+              />
+            ))}
+          </div>
+        ) : null}
+      </section>
 
       <button
         type="button"
